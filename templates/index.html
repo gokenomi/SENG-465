@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tic Tac Toe Arena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    {% macro algorithm_select(id, label, selected) %}
+    <label for="{{ id }}">{{ label }}</label>
+    <select id="{{ id }}">
+        {% for key, algorithm in algorithms.items() if algorithm.implemented %}
+        <option value="{{ key }}"{% if key == selected %} selected{% endif %}>{{ algorithm.name }}</option>
+        {% endfor %}
+    </select>
+    {% endmacro %}
+    <main>
+        <header>
+            <h1>Tic Tac Toe Arena</h1>
+            <p>From move 7, each non-winning move removes the opponent’s oldest mark.</p>
+        </header>
+        <nav aria-label="Game mode">
+            <button type="button" id="humanMode" aria-pressed="true">Human vs AI</button>
+            <button type="button" id="battleMode" aria-pressed="false">AI vs AI</button>
+        </nav>
+
+        <div class="game">
+            <section class="play" aria-label="Match">
+                <div class="match-info">
+                    <span id="matchStatus" role="status">Your turn (X)</span>
+                    <span class="move-counter">Move <span id="moveCount">0</span></span>
+                </div>
+                <div id="board" aria-label="Game board" role="group">
+                    {% for row in range(3) %}
+                    {% for column in range(3) %}
+                    <button type="button" class="cell" aria-label="Row {{ row + 1 }}, column {{ column + 1 }}, empty"></button>
+                    {% endfor %}
+                    {% endfor %}
+                </div>
+            </section>
+
+            <section class="controls" aria-labelledby="setupTitle">
+                <h2 id="setupTitle">Match setup</h2>
+                <div id="humanControls">
+                    {{ algorithm_select('opponent', 'AI opponent (O)', 'minimax') }}
+                    <button type="button" class="primary" id="newGame">New Game</button>
+                    <button type="button" class="primary" id="retryAi" hidden>Retry AI move</button>
+                </div>
+                <form id="matchForm" hidden>
+                    {{ algorithm_select('ai1Select', 'X algorithm', 'alphabeta') }}
+                    {{ algorithm_select('ai2Select', 'O algorithm', 'heuristic_ab') }}
+                    <button type="submit" class="primary" id="startMatch">Start Match</button>
+                </form>
+                <section id="matchStats" hidden>
+                    <h3 id="statsTitle">Search statistics</h3>
+                    <p id="xStats"></p>
+                    <p id="oStats"></p>
+                </section>
+            </section>
+        </div>
+        <details id="battleHistory" open hidden>
+            <summary>Match history</summary>
+            <p id="emptyHistory">No AI vs AI matches yet.</p>
+            <div class="history-table" id="historyTable" hidden>
+                <table aria-label="AI vs AI match history">
+                    <thead>
+                        <tr>
+                            <th scope="col">Match #</th>
+                            <th scope="col">Played at</th>
+                            <th scope="col">X algorithm</th>
+                            <th scope="col">X ms/move</th>
+                            <th scope="col">O algorithm</th>
+                            <th scope="col">O ms/move</th>
+                            <th scope="col">Result</th>
+                            <th scope="col">Moves</th>
+                        </tr>
+                    </thead>
+                    <tbody id="historyRows"></tbody>
+                </table>
+            </div>
+        </details>
+    </main>
+    <script src="{{ url_for('static', filename='js/api.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/game.js') }}"></script>
+</body>
+</html>

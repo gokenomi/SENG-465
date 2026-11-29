@@ -1,0 +1,80 @@
+:root {
+    font-family: system-ui, sans-serif;
+    color: #182335;
+    background: #f3f5f8;
+    color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; }
+main { max-width: 850px; margin: 0 auto; padding: 44px 24px; }
+h1 { font-size: clamp(1.65rem, 5vw, 2.35rem); margin: 0; letter-spacing: -.035em; }
+header p { margin: 8px 0 24px; color: #536078; }
+nav { display: flex; gap: 8px; margin-bottom: 18px; }
+button, select { font: inherit; color: inherit; }
+
+nav button, .primary, select {
+    padding: 9px 12px;
+    border: 1px solid #cbd3e1;
+    border-radius: 7px;
+    background: white;
+}
+
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+button:focus-visible, select:focus-visible { outline: 3px solid #718be8; outline-offset: 2px; }
+nav button[aria-pressed="true"] { color: #2549ae; background: #e5edff; border-color: #a7bbec; }
+
+.game { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.play, .controls { padding: 18px; border: 1px solid #dce2eb; border-radius: 12px; background: white; }
+.match-info { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 14px; font-weight: 650; }
+.move-counter { color: #536078; font-size: .9rem; white-space: nowrap; }
+
+#board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.cell {
+    aspect-ratio: 1;
+    min-width: 0;
+    border: 1px solid #dce2eb;
+    border-radius: 8px;
+    background: #f3f6fc;
+    padding: 0;
+    font-size: clamp(1.75rem, 8vw, 3.25rem);
+    font-weight: 750;
+}
+.cell:not(:disabled):hover { background: #e4edff; border-color: #a7bbec; }
+.cell[data-symbol="X"] { color: #2549ae; }
+.cell[data-symbol="O"] { color: #a12c52; }
+.cell.winning { background: #dcf4e5; border-color: #7cbf95; }
+.cell.expiring { border-style: dashed; border-color: #9d6840; }
+
+.controls h2 { margin: 0 0 16px; font-size: 1.1rem; }
+.controls label { display: block; margin-bottom: 5px; font-size: .9rem; font-weight: 650; }
+.controls select { display: block; width: 100%; margin-bottom: 14px; }
+.primary { background: #284db3; color: white; border-color: #284db3; font-weight: 650; }
+.primary:not(:disabled):hover { background: #1f3f98; }
+.primary:disabled { opacity: .65; }
+#matchStats { margin-top: 18px; padding-top: 12px; border-top: 1px solid #dce2eb; }
+#matchStats h3 { margin: 0 0 8px; font-size: .95rem; }
+#matchStats p { margin: 5px 0; color: #536078; font-size: .9rem; }
+#matchStats p:empty { display: none; }
+
+@media (max-width: 620px) {
+    main { max-width: 480px; padding: 24px 14px; }
+    .game { grid-template-columns: minmax(0, 1fr); }
+}
+
+#battleHistory {
+    margin-top: 18px;
+    padding: 16px 18px;
+    border: 1px solid #dce2eb;
+    border-radius: 12px;
+    background: white;
+}
+
+#battleHistory summary { cursor: pointer; font-weight: 650; }
+#emptyHistory { margin: 12px 0 0; color: #536078; }
+.history-table { margin-top: 10px; overflow-x: auto; }
+.history-table table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.history-table th, .history-table td { padding: 8px; border-bottom: 1px solid #dce2eb; text-align: left; }
+.history-table th, .history-table td:not(:nth-child(3)):not(:nth-child(5)) { white-space: nowrap; }
