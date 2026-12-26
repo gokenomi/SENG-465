@@ -1,13 +1,18 @@
 const byId = id => document.getElementById(id);
-const cells = Array.from(document.querySelectorAll('.cell'));
+const cells = Array.from(byId('board').children);
 const form = byId('matchForm');
 const opponent = byId('opponent');
 const matchStatus = byId('matchStatus');
 const matchStats = byId('matchStats');
 const retryAi = byId('retryAi');
+const competitors = Array.from(byId('ai1Select').options, option => ({
+    key: option.value,
+    name: option.textContent
+}));
 
 let humanMode = true;
 let matchId = 0;
+let liveMatchController = null;
 let busy = false;
 let history = [];
 let state = null;
@@ -34,24 +39,38 @@ try {
     // History remains available for this page if browser storage is unavailable.
 }
 
-function renderBoard() {
-    const opponentMoves = state?.current_player === 'X' ? state.moves_o : state?.moves_x;
-    const expiring = state?.move_count >= 6 && !state.is_terminal ? opponentMoves[0] : null;
+function expiringMarks(position) {
+    if (!position || position.is_terminal) return [];
+    return [position.moves_x, position.moves_o]
+        .filter(moves => moves.length === 3)
+        .map(moves => moves[0]);
+}
 
-    cells.forEach((cell, index) => {
+function usesOldRules(record) {
+    const seventh = record.frames?.[6];
+    return seventh?.moves_x.length > 3 || seventh?.moves_o.length > 3;
+}
+
+function renderCells(boardCells, position, playable = false) {
+    const expiring = expiringMarks(position);
+
+    boardCells.forEach((cell, index) => {
         const row = Math.floor(index / 3);
         const column = index % 3;
-        const symbol = state?.board[row][column] ?? '';
-        const willExpire = expiring?.[0] === row && expiring[1] === column;
+        const symbol = position?.board[row][column] ?? '';
+        const willExpire = expiring.some(([r, c]) => r === row && c === column);
         cell.textContent = symbol;
         cell.dataset.symbol = symbol;
-        cell.disabled = !humanMode || busy || Boolean(symbol) || Boolean(state?.is_terminal)
-            || state?.current_player === 'O';
-        cell.classList.toggle('winning', Boolean(state?.winning_line?.some(([r, c]) => r === row && c === column)));
+        cell.disabled = !playable || Boolean(symbol) || Boolean(position?.is_terminal);
+        cell.classList.toggle('winning', Boolean(position?.winning_line?.some(([r, c]) => r === row && c === column)));
         cell.classList.toggle('expiring', willExpire);
         cell.setAttribute('aria-label',
-            `Row ${row + 1}, column ${column + 1}, ${symbol || 'empty'}${willExpire ? ', oldest opponent mark' : ''}`);
+            `Row ${row + 1}, column ${column + 1}, ${symbol || 'empty'}${willExpire ? `, expires on ${symbol}’s next move` : ''}`);
     });
+}
+
+function renderBoard() {
+    renderCells(cells, state, humanMode && !busy && state?.current_player !== 'O');
     byId('moveCount').textContent = state?.move_count ?? 0;
     opponent.disabled = busy || (humanMode && (state?.current_player === 'O' && !state.is_terminal));
     byId('startMatch').disabled = busy;
@@ -60,6 +79,8 @@ function renderBoard() {
 }
 
 function resetMatch() {
+    liveMatchController?.abort();
+    liveMatchController = null;
     matchId += 1;
     history = [];
     state = null;
@@ -68,26 +89,34 @@ function resetMatch() {
     retryAi.hidden = true;
     byId('xStats').textContent = '';
     byId('oStats').textContent = '';
-    matchStatus.textContent = humanMode ? 'Your turn (X)' : 'Ready';
+    matchStatus.textContent = humanMode ? 'Your turn' : 'Ready';
     renderBoard();
 }
 
-function switchMode(playHuman) {
-    if (humanMode === playHuman) return;
-    humanMode = playHuman;
-    byId('humanMode').setAttribute('aria-pressed', playHuman);
-    byId('battleMode').setAttribute('aria-pressed', !playHuman);
-    byId('humanControls').hidden = !playHuman;
-    form.hidden = playHuman;
-    byId('battleHistory').hidden = playHuman;
+function switchMode(mode) {
+    if (byId(mode).getAttribute('aria-pressed') === 'true') return;
+    humanMode = mode === 'humanMode';
+    for (const id of ['humanMode', 'battleMode', 'arenaMode']) {
+        byId(id).setAttribute('aria-pressed', id === mode);
+    }
+    byId('arena').hidden = mode !== 'arenaMode';
+    byId('singleGame').hidden = mode === 'arenaMode';
+    byId('humanControls').hidden = !humanMode;
+    form.hidden = mode !== 'battleMode';
+    byId('battleHistory').hidden = mode !== 'battleMode';
     resetMatch();
 }
 
 function renderBattleHistory() {
     byId('emptyHistory').hidden = battleHistory.length > 0;
     byId('historyTable').hidden = battleHistory.length === 0;
+    renderResults('historyTable', battleHistory.slice(0, 50));
+}
+
+function renderResults(tableId, records) {
     const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
-    const rows = battleHistory.map(({ number, playedAt, values }) => {
+    const rows = records.map(record => {
+        const { number, playedAt, values } = record;
         const row = document.createElement('tr');
         row.insertCell().textContent = number;
         const timeCell = row.insertCell();
@@ -100,29 +129,103 @@ function renderBattleHistory() {
             timeCell.textContent = '—';
         }
         for (const value of values) row.insertCell().textContent = value;
+        if (record.frames?.length) {
+            const review = document.createElement('button');
+            review.type = 'button';
+            review.className = 'review-moves';
+            review.textContent = `View ${record.frames.length}`;
+            review.setAttribute('aria-label', `View ${record.frames.length} moves for match ${number}`);
+            review.addEventListener('click', () => openReplay(record));
+            row.lastElementChild.replaceChildren(review);
+        }
         return row;
     });
-    byId('historyRows').replaceChildren(...rows);
+    byId(tableId).querySelector('tbody').replaceChildren(...rows);
 }
 
-function saveBattle(match, playedAt) {
-    battleHistory.unshift({
+function saveBattle(match, playedAt, arenaRound = null) {
+    const record = {
         number: (battleHistory[0]?.number ?? 0) + 1,
         playedAt,
+        arenaRound,
+        frames: match.replay.map((frame, index) => {
+            const { move, player, execution_time_ms } = match.moves_history[index];
+            return {
+                board: frame.board, current_player: frame.current_player,
+                moves_x: frame.moves_x, moves_o: frame.moves_o, move_count: frame.move_count,
+                winning_line: frame.winning_line, is_terminal: frame.is_terminal,
+                move, player, elapsed: execution_time_ms
+            };
+        }),
         values: [
             match.ai1.name, match.ai1.stats.avg_time_ms,
             match.ai2.name, match.ai2.stats.avg_time_ms,
             match.winner ? `${match.winner} wins` : 'Draw',
             match.total_moves
         ]
-    });
-    battleHistory = battleHistory.slice(0, 50);
+    };
+    battleHistory.unshift(record);
+    // Keep complete tournaments even when older matches leave the recent history.
+    battleHistory = battleHistory.filter((item, index) => index < 50 || item.arenaRound);
     try {
         localStorage.setItem(historyKey, JSON.stringify(battleHistory));
     } catch {
-        // Keep the current page's history even when storage is blocked.
+        byId('historyWarning').hidden = false;
     }
     renderBattleHistory();
+    return record;
+}
+
+function summarizePlayer(player, symbol, moves) {
+    const turns = moves.filter(turn => turn.player === symbol);
+    const sum = key => turns.reduce((total, turn) => total + turn[key], 0);
+    const stats = {
+        avg_time_ms: Number((sum('execution_time_ms') / turns.length).toFixed(2)),
+        total_nodes: sum('nodes_expanded')
+    };
+    if (turns[0]?.iterations !== undefined) {
+        stats.total_iterations = sum('iterations');
+        stats.total_rollouts = sum('rollouts');
+    }
+    return { name: player.name, symbol, stats };
+}
+
+async function playLiveMatch(players, status, onMove, signal) {
+    const moves = [];
+    const replay = [];
+    let symbol = 'X';
+    while (true) {
+        signal?.throwIfAborted();
+        const player = players[symbol === 'X' ? 0 : 1];
+        status.textContent = `${symbol} · ${player.name} is thinking…`;
+        const turn = await requestJson('/api/ai_turn', {
+            algorithm: player.key,
+            history: moves.map(stat => stat.move)
+        }, signal);
+        signal?.throwIfAborted();
+        const frame = turn.state;
+        moves.push(turn.stat);
+        replay.push(frame);
+        onMove(frame);
+        if (frame.is_terminal) {
+            return {
+                winner: frame.winner,
+                total_moves: frame.move_count,
+                ai1: summarizePlayer(players[0], 'X', moves),
+                ai2: summarizePlayer(players[1], 'O', moves),
+                moves_history: moves,
+                replay
+            };
+        }
+        status.textContent = `${symbol} · ${player.name} · ${turn.stat.execution_time_ms} ms`;
+        symbol = frame.current_player;
+        await waitForMove(frame);
+    }
+}
+
+function waitForMove(position) {
+    // Silik taşların yerini takip edebilmek için biraz daha süre bırak.
+    return new Promise(resolve => setTimeout(resolve, expiringMarks(position).length ? 850 : 300));
 }
 
 function showResult() {
@@ -161,6 +264,11 @@ async function playCell(index) {
             showResult();
             return;
         }
+        if (expiringMarks(state).length) {
+            renderBoard();
+            await waitForMove(state);
+            if (id !== matchId) return;
+        }
         await playAi(id);
     } catch (error) {
         if (id === matchId) matchStatus.textContent = error.message;
@@ -193,7 +301,7 @@ async function playAi(id) {
             matchStats.hidden = false;
         }
         if (state.is_terminal) showResult();
-        else matchStatus.textContent = 'Your turn (X)';
+        else matchStatus.textContent = 'Your turn';
     } catch (error) {
         if (id === matchId) {
             matchStatus.textContent = `${error.message} Retry the AI move.`;
@@ -215,23 +323,18 @@ form.addEventListener('submit', async event => {
     const id = matchId;
     const playedAt = new Date().toISOString();
     busy = true;
-    matchStatus.textContent = 'Calculating match…';
+    liveMatchController = new AbortController();
+    const players = ['ai1Select', 'ai2Select'].map(id =>
+        competitors.find(player => player.key === byId(id).value)
+    );
     renderBoard();
 
     try {
-        const match = await requestJson('/api/ai_vs_ai', {
-            ai1: byId('ai1Select').value,
-            ai2: byId('ai2Select').value,
-            include_replay: true
-        });
-        if (id !== matchId) return;
-        matchStatus.textContent = 'Playing moves…';
-        for (const frame of match.replay) {
-            await new Promise(resolve => setTimeout(resolve, 200));
-            if (id !== matchId) return;
+        const match = await playLiveMatch(players, matchStatus, frame => {
             state = frame;
             renderBoard();
-        }
+        }, liveMatchController.signal);
+        if (id !== matchId) return;
         for (const [element, player] of [['xStats', match.ai1], ['oStats', match.ai2]]) {
             const { name, symbol, stats } = player;
             byId(element).textContent =
@@ -245,6 +348,7 @@ form.addEventListener('submit', async event => {
         if (id === matchId) matchStatus.textContent = error.message;
     } finally {
         if (id === matchId) {
+            liveMatchController = null;
             busy = false;
             renderBoard();
         }
@@ -252,8 +356,9 @@ form.addEventListener('submit', async event => {
 });
 
 cells.forEach((cell, index) => cell.addEventListener('click', () => playCell(index)));
-byId('humanMode').addEventListener('click', () => switchMode(true));
-byId('battleMode').addEventListener('click', () => switchMode(false));
+for (const id of ['humanMode', 'battleMode', 'arenaMode']) {
+    byId(id).addEventListener('click', () => switchMode(id));
+}
 byId('newGame').addEventListener('click', resetMatch);
 retryAi.addEventListener('click', () => playAi(matchId));
 opponent.addEventListener('change', resetMatch);

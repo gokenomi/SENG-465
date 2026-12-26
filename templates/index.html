@@ -4,84 +4,182 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Tic Tac Toe Arena</title>
+    <script>
+        try {
+            document.documentElement.dataset.theme = localStorage.getItem('arena-theme')
+                || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        } catch {
+            document.documentElement.dataset.theme = 'light';
+        }
+    </script>
+    <link rel="preload" href="{{ url_for('static', filename='fonts/arcade.ttf') }}" as="font" type="font/ttf" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-    {% macro algorithm_select(id, label, selected) %}
+    {% macro algorithm_select(id, label, selected, symbol) %}
+    <div class="player-field">
+    <span class="mark {{ symbol }}" aria-hidden="true">{{ symbol }}</span>
     <label for="{{ id }}">{{ label }}</label>
-    <select id="{{ id }}">
+    <select id="{{ id }}" aria-label="{{ symbol }} · {{ label }}">
         {% for key, algorithm in algorithms.items() if algorithm.implemented %}
         <option value="{{ key }}"{% if key == selected %} selected{% endif %}>{{ algorithm.name }}</option>
         {% endfor %}
     </select>
+    </div>
     {% endmacro %}
+    {% macro board(id) %}
+    <div {% if id %}id="{{ id }}"{% endif %} class="board" aria-label="Game board" role="group">
+        {% for row in range(3) %}
+        {% for column in range(3) %}
+        <button type="button" class="cell" aria-label="Row {{ row + 1 }}, column {{ column + 1 }}, empty"></button>
+        {% endfor %}
+        {% endfor %}
+    </div>
+    {% endmacro %}
+    {% macro results_table(id, label) %}
+    <div class="history-table" id="{{ id }}">
+        <table aria-label="{{ label }}">
+            <thead>
+                <tr>
+                    <th scope="col">Match #</th>
+                    <th scope="col">Played at</th>
+                    <th scope="col">X algorithm</th>
+                    <th scope="col">X ms/move</th>
+                    <th scope="col">O algorithm</th>
+                    <th scope="col">O ms/move</th>
+                    <th scope="col">Result</th>
+                    <th scope="col">Moves</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+    {% endmacro %}
+    <div class="landscape" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <header>
+        <div class="tools">
+            <button type="button" id="rulesButton" class="secondary"><i data-icon="book"></i>How to play</button>
+            <button type="button" id="themeToggle" class="secondary"><i data-icon="moon"></i><i data-icon="sun"></i><span>Dark mode</span></button>
+        </div>
+        <h1>Tic Tac Toe <span>Arena</span></h1>
+    </header>
     <main>
-        <header>
-            <h1>Tic Tac Toe Arena</h1>
-            <p>From move 7, each non-winning move removes the opponent’s oldest mark.</p>
-        </header>
         <nav aria-label="Game mode">
-            <button type="button" id="humanMode" aria-pressed="true">Human vs AI</button>
-            <button type="button" id="battleMode" aria-pressed="false">AI vs AI</button>
+            <button type="button" id="humanMode" aria-pressed="true"><i data-icon="user"></i>Human vs AI</button>
+            <button type="button" id="battleMode" aria-pressed="false"><i data-icon="bot"></i>AI vs AI</button>
+            <button type="button" id="arenaMode" aria-pressed="false"><i data-icon="cup"></i>Arena</button>
         </nav>
+        <p id="historyWarning" role="status" hidden>Browser storage is unavailable. New results are only saved until you reload this page.</p>
 
-        <div class="game">
+        <div class="game panel" id="singleGame">
             <section class="play" aria-label="Match">
                 <div class="match-info">
-                    <span id="matchStatus" role="status">Your turn (X)</span>
+                    <span id="matchStatus" role="status">Your turn</span>
                     <span class="move-counter">Move <span id="moveCount">0</span></span>
                 </div>
-                <div id="board" aria-label="Game board" role="group">
-                    {% for row in range(3) %}
-                    {% for column in range(3) %}
-                    <button type="button" class="cell" aria-label="Row {{ row + 1 }}, column {{ column + 1 }}, empty"></button>
-                    {% endfor %}
-                    {% endfor %}
-                </div>
+                {{ board('board') }}
             </section>
 
             <section class="controls" aria-labelledby="setupTitle">
-                <h2 id="setupTitle">Match setup</h2>
+                <h2 id="setupTitle"><i data-icon="setup"></i>Match setup</h2>
                 <div id="humanControls">
-                    {{ algorithm_select('opponent', 'AI opponent (O)', 'minimax') }}
-                    <button type="button" class="primary" id="newGame">New Game</button>
+                    <div class="player-field">
+                        <span class="mark X" aria-hidden="true">X</span>
+                        <span class="field-label">Player 1</span>
+                        <strong>You</strong>
+                    </div>
+                    {{ algorithm_select('opponent', 'AI opponent', 'minimax', 'O') }}
+                    <button type="button" class="primary" id="newGame"><i data-icon="reset"></i>New Game</button>
                     <button type="button" class="primary" id="retryAi" hidden>Retry AI move</button>
                 </div>
                 <form id="matchForm" hidden>
-                    {{ algorithm_select('ai1Select', 'X algorithm', 'alphabeta') }}
-                    {{ algorithm_select('ai2Select', 'O algorithm', 'heuristic_ab') }}
-                    <button type="submit" class="primary" id="startMatch">Start Match</button>
+                    {{ algorithm_select('ai1Select', 'Player 1', 'alphabeta', 'X') }}
+                    {{ algorithm_select('ai2Select', 'Player 2', 'heuristic_ab', 'O') }}
+                    <button type="submit" class="primary" id="startMatch"><i data-icon="play"></i>Start Match</button>
                 </form>
                 <section id="matchStats" hidden>
                     <h3 id="statsTitle">Search statistics</h3>
                     <p id="xStats"></p>
                     <p id="oStats"></p>
                 </section>
+                <p class="rule"><i data-icon="bulb"></i>Each player keeps three marks. A faded X or O disappears on that player’s next move.</p>
             </section>
         </div>
-        <details id="battleHistory" open hidden>
+        <details id="battleHistory" class="panel" open hidden>
             <summary>Match history</summary>
             <p id="emptyHistory">No AI vs AI matches yet.</p>
-            <div class="history-table" id="historyTable" hidden>
-                <table aria-label="AI vs AI match history">
-                    <thead>
-                        <tr>
-                            <th scope="col">Match #</th>
-                            <th scope="col">Played at</th>
-                            <th scope="col">X algorithm</th>
-                            <th scope="col">X ms/move</th>
-                            <th scope="col">O algorithm</th>
-                            <th scope="col">O ms/move</th>
-                            <th scope="col">Result</th>
-                            <th scope="col">Moves</th>
-                        </tr>
-                    </thead>
-                    <tbody id="historyRows"></tbody>
-                </table>
-            </div>
+            {{ results_table('historyTable', 'AI vs AI match history') }}
         </details>
+        <section id="arena" hidden>
+            <div class="panel" id="arenaStage">
+                <div class="arena-header">
+                    <h2><i data-icon="cup"></i><span id="roundTitle">Semifinals</span></h2>
+                    <button type="button" id="startRound" class="primary">Start Semifinals</button>
+                </div>
+                <p id="arenaStatus" role="status">Four algorithms, two random pairings. The winners meet in the final.</p>
+                <div id="roster">
+                    {% for algorithm in algorithms.values() if algorithm.implemented %}
+                    <div><i data-icon="bot"></i>{{ algorithm.name }}</div>
+                    {% endfor %}
+                </div>
+                <div id="arenaBoards" hidden></div>
+            </div>
+            <section id="roundReport" class="panel" hidden>
+                <div class="arena-header">
+                    <h3>Round reports</h3>
+                    <select id="tournamentSelect" aria-label="Tournament"></select>
+                </div>
+                <div class="report-stages" role="group" aria-label="Round">
+                    <button type="button" id="semifinalsReport">Semifinals</button>
+                    <button type="button" id="finalReport">Final</button>
+                </div>
+                {{ results_table('roundTable', 'Arena round results') }}
+            </section>
+            <div id="finishedBoards"></div>
+        </section>
+        <dialog id="rulesDialog" aria-labelledby="rulesTitle">
+            <div class="arena-header">
+                <h2 id="rulesTitle">How to play</h2>
+                <form method="dialog"><button class="secondary">Close</button></form>
+            </div>
+            <p>Place three marks in a row, column or diagonal to win. X moves first.</p>
+            <p>Each player can have up to three marks. When you have three, your oldest mark looks faded. Choose an empty tile to replace it. Only your three remaining marks count toward a win.</p>
+            <p>In Arena, four algorithms play two semifinals. Start the final to decide the champion. A draw after 100 moves leads to a rematch with sides swapped.</p>
+        </dialog>
+        <dialog id="replayDialog" aria-labelledby="replayTitle">
+            <div class="arena-header">
+                <h2 id="replayTitle"></h2>
+                <form method="dialog"><button class="secondary">Close</button></form>
+            </div>
+            <div class="players" id="replayPlayers"></div>
+            <p id="legacyNotice" hidden>This match used the previous rules. The original moves and result are listed below.</p>
+            <div class="replay-layout">
+                <div>
+                    {{ board('replayBoard') }}
+                    <div class="replay-controls">
+                        <button type="button" class="secondary" id="previousMove">Previous</button>
+                        <span id="replayCount" aria-live="polite"></span>
+                        <button type="button" class="secondary" id="nextMove">Next</button>
+                    </div>
+                </div>
+                <div id="moveList" role="group" aria-label="Move history"></div>
+            </div>
+        </dialog>
+        <template id="arenaMatch">
+            <section class="play">
+                <div class="players"></div>
+                <div class="match-info">
+                    <span class="result"></span>
+                    <span class="move-counter">Move <span class="count">0</span></span>
+                </div>
+                {{ board('') }}
+            </section>
+        </template>
     </main>
+    <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
     <script src="{{ url_for('static', filename='js/api.js') }}"></script>
     <script src="{{ url_for('static', filename='js/game.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/replay.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/arena.js') }}"></script>
 </body>
 </html>

@@ -3,6 +3,7 @@ from typing import List, Optional, Tuple
 
 # Tip tanımı: bir hamle = (row, col)
 Move = Tuple[int, int]
+MAX_MARKS = 3
 
 # 3x3 tahtada kazandıran tüm çizgiler
 WIN_LINES: List[List[Move]] = [
@@ -37,6 +38,7 @@ class GameState:
         moves_x: Optional[List[Move]] = None,
         moves_o: Optional[List[Move]] = None,
         move_count: int = 0,
+        move_limit: Optional[int] = None,
     ) -> None:
         if board is None:
             board = [[None for _ in range(3)] for _ in range(3)]
@@ -46,6 +48,7 @@ class GameState:
         self.moves_x: List[Move] = moves_x if moves_x is not None else []
         self.moves_o: List[Move] = moves_o if moves_o is not None else []
         self.move_count: int = move_count
+        self.move_limit = move_limit
 
     # --------- Yardımcı factory metodu ---------
     @staticmethod
@@ -65,6 +68,7 @@ class GameState:
             moves_x=new_moves_x,
             moves_o=new_moves_o,
             move_count=self.move_count,
+            move_limit=self.move_limit,
         )
 
     # --------- Temel oyun fonksiyonları ---------
@@ -83,10 +87,11 @@ class GameState:
         'X' veya 'O' döner, kazanan yoksa None döner.
         (Draw tespiti şu an burada yapılmıyor.)
         """
-        for line in WIN_LINES:
-            symbols = [self.board[r][c] for (r, c) in line]
-            if symbols[0] is not None and symbols.count(symbols[0]) == 3:
-                return symbols[0]
+        board = self.board
+        for (r1, c1), (r2, c2), (r3, c3) in WIN_LINES:
+            symbol = board[r1][c1]
+            if symbol is not None and symbol == board[r2][c2] == board[r3][c3]:
+                return symbol
         return None
 
     def get_winning_line(self) -> Optional[List[Move]]:
@@ -101,13 +106,11 @@ class GameState:
                 return line
         return None
 
+    def at_move_limit(self) -> bool:
+        return self.move_limit is not None and self.move_count >= self.move_limit
+
     def is_terminal(self) -> bool:
-        """
-        Oyun bitmiş mi?
-        Şimdilik: biri kazandıysa True.
-        (İleride uzun oyunlar için 'max turn' ile beraber draw da ekleyebiliriz.)
-        """
-        if self.check_winner() is not None:
+        if self.at_move_limit() or self.check_winner() is not None:
             return True
 
         # Klasik oyun mantığına göre:
@@ -118,32 +121,6 @@ class GameState:
             return True
 
         return False
-
-    # --------- En eski taşı silme kuralı ---------
-    def _remove_oldest_opponent_mark(self) -> None:
-        """
-        En eski taşı silme kuralı:
-
-        - 7. hamleden (move_count >= 7) itibaren,
-        - Bir oyuncu hamlesini yaptıktan sonra (ve oyun bitmemişse),
-          rakibin en eski taşı (queue'deki ilk hamle) tahtadan silinir.
-        """
-        # İlk altı hamlede taş silinmez
-        if self.move_count < 7:
-            return
-
-        # current_player = bu hamleyi oynayan oyuncu
-        opponent = "O" if self.current_player == "X" else "X"
-
-        if opponent == "X":
-            queue = self.moves_x
-        else:
-            queue = self.moves_o
-
-        # Rakibin taşı varsa, en eskisini sil
-        if queue:
-            oldest_row, oldest_col = queue.pop(0)
-            self.board[oldest_row][oldest_col] = None
 
     def apply_move(self, move: Move) -> "GameState":
         """
@@ -156,23 +133,17 @@ class GameState:
         if self.board[row][col] is not None:
             raise ValueError(f"Cell ({row}, {col}) is already occupied.")
 
-        # Tahtaya taşı yerleştir
+        # Dolu kareye hamle reddedildikten sonra, oyuncunun kendi en eski
+        # taşını kaldır. Kazanma kontrolü yalnızca kalan üç taşı görmeli.
         symbol = self.current_player
+        queue = self.moves_x if symbol == "X" else self.moves_o
+        if len(queue) == MAX_MARKS:
+            oldest_row, oldest_col = queue.pop(0)
+            self.board[oldest_row][oldest_col] = None
+
         self.board[row][col] = symbol
-
-        # Kuyruğa ekle
-        if symbol == "X":
-            self.moves_x.append((row, col))
-        else:
-            self.moves_o.append((row, col))
-
+        queue.append((row, col))
         self.move_count += 1
-
-        # Önce bu hamle oyunu bitirdi mi diye bak
-        winner = self.check_winner()
-        if winner is None:
-            # En eski taşı silme kuralını uygula (oyun bitmediyse)
-            self._remove_oldest_opponent_mark()
 
         # Sıradaki oyuncuyu değiştir
         self.current_player = "O" if self.current_player == "X" else "X"
@@ -204,8 +175,8 @@ if __name__ == "__main__":
         (2, 2),  # O2
         (2, 0),  # X3
         (1, 0),  # O3
-        (1, 2),  # X4 -> 7. hamle, O'nun en eski taşı silinmeli
-        (2, 1),  # O4 -> 8. hamle
+        (1, 2),  # X4 -> X1 silinir
+        (2, 1),  # O4 -> O1 silinir
     ]
 
 

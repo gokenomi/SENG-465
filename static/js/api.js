@@ -1,5 +1,5 @@
-async function requestJson(path, body) {
-    const options = {};
+async function requestJson(path, body, signal) {
+    const options = { signal };
     if (body !== undefined) {
         options.method = 'POST';
         options.headers = { 'Content-Type': 'application/json' };

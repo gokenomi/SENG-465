@@ -1,7 +1,6 @@
 from __future__ import annotations
 from math import inf
 from typing import Tuple, List
-import random
 
 from core.game_state import GameState, Move
 from ai.base_ai import BaseAI
@@ -20,9 +19,12 @@ class MinimaxAI(BaseAI):
       (yani heuristicsiz, tamamen "neutral" skor).
     """
 
-    def __init__(self, symbol: str, max_depth: int = 999) -> None:
+    def __init__(self, symbol: str, max_depth: int = 9) -> None:
         super().__init__(symbol)
+        if type(max_depth) is not int or max_depth < 1:
+            raise ValueError("max_depth must be a positive integer.")
         self.max_depth: int = max_depth
+        self._scores = {}
 
     # --- Dışarıdan çağrılacak ana fonksiyon ---
     def choose_move(self, state: GameState) -> Move:
@@ -31,12 +33,10 @@ class MinimaxAI(BaseAI):
         Burada self.symbol AI'nin sembolü (X veya O).
         state.current_player'ın da bu sembol olması gerekir.
         """
-        if state.current_player != self.symbol:
-            raise ValueError(
-                f"MinimaxAI ({self.symbol}) called when it is {state.current_player}'s turn."
-            )
+        self._check_turn(state)
 
         self.nodes_expanded = 0
+        self._scores.clear()
         best_score = -inf
         best_moves: List[Move] = []
 
@@ -65,12 +65,22 @@ class MinimaxAI(BaseAI):
                 best_moves.append(move)
 
         # Aynı skora sahip birden fazla hamle varsa, rastgele seç
-        chosen_move = random.choice(best_moves)
+        chosen_move = self.rng.choice(best_moves)
         # print(f"[Minimax] Best score: {best_score}, chosen move: {chosen_move}, nodes: {self.nodes_expanded}")
         return chosen_move
 
     # --- Minimax'in recursive kısmı ---
     def _minimax(self, state: GameState, depth: int, maximizing_player: bool) -> float:
+        # Aynı tahta farklı silinme sıralarına sahip olabilir.
+        key = (
+            depth, state.current_player, state.move_count,
+            tuple(map(tuple, state.board)), tuple(state.moves_x), tuple(state.moves_o),
+        )
+        if key not in self._scores:
+            self._scores[key] = self._search(state, depth, maximizing_player)
+        return self._scores[key]
+
+    def _search(self, state: GameState, depth: int, maximizing_player: bool) -> float:
         self.nodes_expanded += 1
 
         # Önce terminal durum kontrolü

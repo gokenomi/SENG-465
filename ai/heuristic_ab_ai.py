@@ -1,10 +1,9 @@
 from __future__ import annotations
 from math import inf
 from typing import Tuple, List
-import random
 import time
 
-from core.game_state import GameState, Move
+from core.game_state import GameState, MAX_MARKS, Move, WIN_LINES
 from ai.base_ai import BaseAI
 
 
@@ -29,21 +28,20 @@ class HeuristicAlphaBetaAI(BaseAI):
     
     def __init__(self, symbol: str, depth_limit: int = 6) -> None:
         super().__init__(symbol)
+        if type(depth_limit) is not int or depth_limit < 1:
+            raise ValueError("depth_limit must be a positive integer.")
         self.depth_limit: int = depth_limit
         self.max_time_seconds: float = 30.0  # Safety timeout
         self.start_time: float = 0.0
     
     def choose_move(self, state: GameState) -> Move:
         """En iyi hamleyi seçer (alpha-beta pruning ile)."""
-        if state.current_player != self.symbol:
-            raise ValueError(
-                f"HeuristicAlphaBetaAI ({self.symbol}) called when it is {state.current_player}'s turn."
-            )
+        self._check_turn(state)
         
         self.nodes_expanded = 0
-        self.start_time = time.time()
+        self.start_time = time.perf_counter()
         
-        score, move = self._alpha_beta(
+        _, move = self._alpha_beta(
             state=state,
             depth=self.depth_limit,
             alpha=-inf,
@@ -52,11 +50,7 @@ class HeuristicAlphaBetaAI(BaseAI):
         )
         
         if move is None:
-            # Fallback (terminal state veya legal move yok)
-            legal_moves = state.get_legal_moves()
-            if not legal_moves:
-                raise RuntimeError("No legal moves available")
-            move = random.choice(legal_moves)
+            raise RuntimeError("Search ended without a legal move.")
         
         return move
     
@@ -67,18 +61,23 @@ class HeuristicAlphaBetaAI(BaseAI):
         alpha: float,
         beta: float,
         maximizing_player: bool
-    ) -> Tuple[float, Move]:
+    ) -> Tuple[float, Move | None]:
         """Alpha-beta pruning ile minimax search."""
         self.nodes_expanded += 1
         
         # Timeout kontrolü
-        if time.time() - self.start_time > self.max_time_seconds:
+        if time.perf_counter() - self.start_time > self.max_time_seconds:
             raise TimeoutError(f"AI search exceeded {self.max_time_seconds}s timeout")
         
-        # Terminal veya depth limit kontrolü
-        if state.is_terminal() or depth <= 0:
-            eval_score = self._evaluate(state)
-            return eval_score, None
+        # Erken galibiyeti, kaçınılmaz yenilgide ise daha geç kaybetmeyi tercih et.
+        winner = state.check_winner()
+        if winner is not None:
+            score = self.WIN_SCORE + depth
+            return (score if winner == self.symbol else -score), None
+        if state.at_move_limit():
+            return 0.0, None
+        if depth <= 0:
+            return self._evaluate(state), None
         
         legal_moves = state.get_legal_moves()
         if not legal_moves:
@@ -152,92 +151,26 @@ class HeuristicAlphaBetaAI(BaseAI):
         if state.is_terminal():  # Draw
             return 0.0
         
-        # Feature extraction
-        f_win2 = f_oppwin2 = f_win1 = f_oppwin1 = 0
-        
-        opponent = "O" if self.symbol == "X" else "X"
-        
-        # Tüm çizgileri kontrol et (satırlar, sütunlar, çaprazlar)
-        lines = self._get_all_lines(state)
-        
-        for line in lines:
-            my_count = sum(1 for cell in line if cell == self.symbol)
-            opp_count = sum(1 for cell in line if cell == opponent)
-            empty_count = sum(1 for cell in line if cell is None)
-            
-            # Mixed lines (hem X hem O var) stratejik değere sahip değil
-            if my_count > 0 and opp_count > 0:
-                continue
-            
-            # 2-in-a-row (kazanma şansı)
-            if my_count == 2 and empty_count == 1:
-                f_win2 += 1
-            elif my_count == 1 and empty_count == 2:
-                f_win1 += 1
-            
-            # Opponent 2-in-a-row (bloke etme gerekiyor)
-            if opp_count == 2 and empty_count == 1:
-                f_oppwin2 += 1
-            elif opp_count == 1 and empty_count == 2:
-                f_oppwin1 += 1
-        
-        # Weights (tunable)
-        w_win2 = 10
-        w_oppwin2 = -12  # Savunma öncelikli
-        w_win1 = 1
-        w_oppwin1 = -1
-        
-        score = (
-            w_win2 * f_win2 +
-            w_oppwin2 * f_oppwin2 +
-            w_win1 * f_win1 +
-            w_oppwin1 * f_oppwin1 +
-            self._center_corner_bonus(state)
-        )
-        
-        return float(score)
-    
-    def _get_all_lines(self, state: GameState) -> List[List[str]]:
-        """Tahtadaki tüm satır, sütun ve çaprazları döner."""
-        board = state.board
-        lines = []
-        
-        # Satırlar
-        for r in range(3):
-            lines.append([board[r][0], board[r][1], board[r][2]])
-        
-        # Sütunlar
-        for c in range(3):
-            lines.append([board[0][c], board[1][c], board[2][c]])
-        
-        # Çaprazlar
-        lines.append([board[0][0], board[1][1], board[2][2]])
-        lines.append([board[0][2], board[1][1], board[2][0]])
-        
-        return lines
-    
-    def _center_corner_bonus(self, state: GameState) -> int:
-        """Center ve corner kontrolü için bonus skor."""
-        board = state.board
-        opponent = "O" if self.symbol == "X" else "X"
+        # Silinecek taş halen kareyi kapatır, ancak bir sonraki üçlüye katılamaz.
+        expiring = {queue[0] for queue in (state.moves_x, state.moves_o) if len(queue) == MAX_MARKS}
         score = 0
-        
-        # Center (1, 1) - en stratejik nokta
-        if board[1][1] == self.symbol:
-            score += 2
-        elif board[1][1] == opponent:
-            score -= 2
-        
-        # Corners
-        corners = [(0, 0), (0, 2), (2, 0), (2, 2)]
-        for r, c in corners:
-            if board[r][c] == self.symbol:
-                score += 1
-            elif board[r][c] == opponent:
-                score -= 1
-        
-        return score
-    
+        for line in WIN_LINES:
+            if any(cell in expiring for cell in line):
+                continue
+            marks = [state.board[r][c] for r, c in line]
+            own = marks.count(self.symbol)
+            other = 3 - marks.count(None) - own
+            if own and not other:
+                score += 10 if own == 2 else 1
+            elif other and not own:
+                score -= 12 if other == 2 else 1
+
+        for r, c, weight in [(1, 1, 2), (0, 0, 1), (0, 2, 1), (2, 0, 1), (2, 2, 1)]:
+            mark = state.board[r][c]
+            if mark and (r, c) not in expiring:
+                score += weight if mark == self.symbol else -weight
+        return float(score)
+
     def _order_moves(self, moves: List[Move]) -> List[Move]:
         """
         Move ordering: center > corners > edges.

@@ -1,6 +1,5 @@
 from __future__ import annotations
 import math
-import random
 import time
 from typing import List, Optional, Tuple
 
@@ -95,17 +94,16 @@ class MCTSAI(BaseAI):
         self.iterations: int = 0
         self.rollout_max_steps: int = rollout_max_steps
         self.rollouts: int = 0
+        self._last_winrate: Optional[float] = None
     
     def choose_move(self, state: GameState) -> Move:
         """MCTS ile en iyi hamleyi seç."""
-        if state.current_player != self.symbol:
-            raise ValueError(
-                f"MCTSAI ({self.symbol}) called when it is {state.current_player}'s turn."
-            )
+        self._check_turn(state)
         
         self.nodes_expanded = 0
         self.iterations = 0
         self.rollouts = 0
+        self._last_winrate = None
         
         start_time = time.perf_counter()
         deadline = start_time + (self.time_limit_ms / 1000.0)
@@ -129,6 +127,7 @@ class MCTSAI(BaseAI):
             after_move = state.clone()
             after_move.apply_move(move)
             if after_move.check_winner() == root_player:
+                self._last_winrate = 1.0
                 return move
             if not self._can_win_next(after_move):
                 safe_moves.append(move)
@@ -147,7 +146,7 @@ class MCTSAI(BaseAI):
             
             # 2) Expansion: Yeni child ekle
             if (not node.game_state.is_terminal()) and node.untried_moves:
-                move = random.choice(node.untried_moves)
+                move = self.rng.choice(node.untried_moves)
                 node.untried_moves.remove(move)
                 
                 child_state = node.game_state.clone()
@@ -161,6 +160,7 @@ class MCTSAI(BaseAI):
                     move=move
                 )
                 node.children.append(child)
+                self.nodes_expanded += 1
                 node = child
             
             # 3) Simulation (Rollout): Random playout
@@ -172,18 +172,19 @@ class MCTSAI(BaseAI):
             
             self.iterations += 1
         
-        self.nodes_expanded = self.iterations
-        
         # En çok ziyaret edilen child'ı seç (robust child)
         if not root.children:
             # Fallback (nadiren olur)
-            return random.choice(candidates)
+            return self.rng.choice(candidates)
         
         best_child = max(root.children, key=lambda ch: ch.visits)
+        self._last_winrate = best_child.wins_for_root / best_child.visits
         return best_child.move
 
     @staticmethod
     def _can_win_next(state: GameState) -> bool:
+        if state.is_terminal():
+            return False
         player = state.current_player
         for move in state.get_legal_moves():
             reply = state.clone()
@@ -205,7 +206,7 @@ class MCTSAI(BaseAI):
             if not legal_moves:
                 break
 
-            move = random.choice(legal_moves)
+            move = self.rng.choice(legal_moves)
             sim_state.apply_move(move)
             steps += 1
 
@@ -233,14 +234,9 @@ class MCTSAI(BaseAI):
             current.wins_for_root += reward
             current = current.parent
     
-    def get_winrate(self, state: GameState) -> float:
-        """
-        Son MCTS çalıştırmasının en iyi winrate'ini döner.
-        Debug/istatistik için kullanılabilir.
-        """
-        # Bu metot choose_move'dan sonra çağrılırsa anlamlı olur
-        # Şu an için basit bir implementasyon
-        return 0.0
+    def get_winrate(self, state: GameState) -> Optional[float]:
+        """Son seçilen hamlenin ortalama ödülü. Örneklenmeyen savunmada tahmin yok."""
+        return self._last_winrate
 
 
 # Test kodu

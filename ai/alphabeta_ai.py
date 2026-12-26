@@ -1,7 +1,6 @@
 from __future__ import annotations
 from math import inf
 from typing import Tuple, List
-import random
 
 from core.game_state import GameState, Move
 from ai.base_ai import BaseAI
@@ -24,18 +23,17 @@ class AlphaBetaAI(BaseAI):
       evaluation kullanmaz, sadece depth limit'te 0 döner.
     """
 
-    def __init__(self, symbol: str, max_depth: int = 999) -> None:
+    def __init__(self, symbol: str, max_depth: int = 9) -> None:
         super().__init__(symbol)
+        if type(max_depth) is not int or max_depth < 1:
+            raise ValueError("max_depth must be a positive integer.")
         self.max_depth: int = max_depth
 
     def choose_move(self, state: GameState) -> Move:
         """
         Verilen GameState için en iyi hamleyi alpha-beta pruning ile seçer.
         """
-        if state.current_player != self.symbol:
-            raise ValueError(
-                f"AlphaBetaAI ({self.symbol}) called when it is {state.current_player}'s turn."
-            )
+        self._check_turn(state)
 
         self.nodes_expanded = 0
         best_score = -inf
@@ -87,7 +85,7 @@ class AlphaBetaAI(BaseAI):
             alpha = max(alpha, best_score)
 
         # Aynı skora sahip birden fazla hamle varsa, rastgele seç
-        chosen_move = random.choice(best_moves)
+        chosen_move = self.rng.choice(best_moves)
         # print(f"[AlphaBeta] Best score: {best_score}, chosen move: {chosen_move}, nodes: {self.nodes_expanded}")
         return chosen_move
 
